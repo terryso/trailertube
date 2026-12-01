@@ -9,7 +9,7 @@ test('watch providers refresh writes bounded homepage availability and skips wit
  assert.deepEqual(skipped,{skipped:true,reason:'no-tmdb-api-key'});
  const requested=[];
  const result=await refreshWatchProviders(root,{apiKey:'k',request:async path=>{requested.push(path);return {id:Number(path.split('/')[2]),results:{US:{link:'https://www.themoviedb.org/movie/354912/watch',flatrate:[{provider_name:'Netflix'}]}}}}});
- assert.deepEqual(result,{movies:1});
+ assert.deepEqual(result,{movies:1,requested:1});
  assert.deepEqual(requested,['/movie/354912/watch/providers']);
  const written=JSON.parse(await readFile(join(dir,'watch-providers.json')));
  assert.equal(written.movies['354912'].US.flatrate[0].provider_name,'Netflix');assert.ok(written.updatedAt);

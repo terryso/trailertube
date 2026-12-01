@@ -40,7 +40,7 @@ test('build index is bound to the full catalog and rejects incomplete or misplac
   assert.equal(JSON.parse(await readFile(join(dir,'seo-data/movie-ids-0000.json'),'utf8'))[0],'64');
   assert.equal(JSON.parse(await readFile(join(dir,'seo-data/render-0064.json'),'utf8'))[0].id,'64');
   const worker=await readFile(join(dir,'_worker.js'),'utf8');
-  assert.match(worker,/"digests"/);assert.match(worker,/"renderShards":256/);assert.match(worker,/"renderVersion":"/);assert.match(worker,/"prerenderedIds":\[\]/);
+  assert.match(worker,/"digests"/);assert.match(worker,/"renderShards":256/);assert.match(worker,/"renderVersion":"/);assert.match(worker,/"prerenderedIds":\[\]/);assert.match(worker,/"browsePicks":\{"28":\[/);
   await mkdir(join(dir,'watch'));await writeFile(join(dir,'watch/64.html'),template);
   assert.deepEqual(await generateWatchIndex(dir),{movies:1,shards:64,renderShards:256,rendered:1,prerendered:1});
   assert.match(await readFile(join(dir,'_worker.js'),'utf8'),/"prerenderedIds":\["64"\]/);
@@ -60,7 +60,7 @@ test('root serves the prerendered home without altering other SPA paths',async()
 test('edge rendering serves verified movies, keeps static pages fast and noindexes the rest',async()=>{
  const index=JSON.stringify(['123','124','200']),renderShard=JSON.stringify([eligibleMovie(123)]),emptyShard=JSON.stringify([]);
  const renderDigests=Array(256).fill('0'.repeat(64));renderDigests[123]=digest(renderShard);renderDigests[124]=digest(emptyShard);
- const config={digests:Array(64).fill(digest(index)),renderShards:256,renderDigests,prerenderedIds:['200'],genres:[{id:'28',name:'Action'}],origin:'https://trailer.terryso.dev',renderVersion:'v1'};
+ const config={digests:Array(64).fill(digest(index)),renderShards:256,renderDigests,prerenderedIds:['200'],genres:[{id:'28',name:'Action'}],browsePicks:{'28':[{id:'123',title:'Edge Film',createdAt:'2026-02-03'},{id:'777',title:'Rel Film',createdAt:'2025-01-01'}]},origin:'https://trailer.terryso.dev',renderVersion:'v1'};
  const seen=[];
  const env={ASSETS:{fetch:async request=>{const path=new URL(request.url).pathname;seen.push(path);
   if(path.startsWith('/seo-data/movie-ids-'))return new Response(index,{headers:{'content-type':'application/json'}});
@@ -79,6 +79,8 @@ test('edge rendering serves verified movies, keeps static pages fast and noindex
  assert.match(html,/property="og:url" content="https:\/\/trailer\.terryso\.dev\/watch\/123"/);
  assert.match(html,/Explore more: <a href="\/browse\?category=28">Action trailers<\/a>/);
  assert.doesNotMatch(html,/VideoObject/);
+ assert.match(html,/More like this: <a href="\/watch\/777">Rel Film \(2025\)<\/a>/);
+ assert.doesNotMatch(html,/More like this: <a href="\/watch\/123">/);
  r=await handler(new Request('https://example.com/watch/123',{method:'HEAD'}),env);assert.equal(r.status,200);assert.equal(await r.text(),'');
  r=await handler(new Request('https://example.com/watch/200'),env);assert.equal(r.status,200);assert.match(await r.text(),/Static page/);
  r=await handler(new Request('https://example.com/watch/124'),env);assert.equal(r.status,200);assert.match(await r.text(),/<meta name="robots" content="noindex">/);assert.match(r.headers.get('cache-control')||'',/no-store/);
@@ -112,7 +114,7 @@ test('edge-rendered pages are stored in and served from the versioned edge cache
 test('person pages serve the app shell with noindex while watch pages gain breadcrumb markup',async()=>{
  const index=JSON.stringify(['123']),renderShard=JSON.stringify([eligibleMovie(123)]);
  const renderDigests=Array(256).fill('0'.repeat(64));renderDigests[123]=digest(renderShard);
- const config={digests:Array(64).fill(digest(index)),renderShards:256,renderDigests,prerenderedIds:[],genres:[{id:'28',name:'Action'}],origin:'https://trailer.terryso.dev',renderVersion:'v1'};
+ const config={digests:Array(64).fill(digest(index)),renderShards:256,renderDigests,prerenderedIds:[],genres:[{id:'28',name:'Action'}],browsePicks:{'28':[{id:'123',title:'Edge Film',createdAt:'2026-02-03'},{id:'777',title:'Rel Film',createdAt:'2025-01-01'}]},origin:'https://trailer.terryso.dev',renderVersion:'v1'};
  const env={ASSETS:{fetch:async request=>{const path=new URL(request.url).pathname;
   if(path.startsWith('/seo-data/movie-ids-'))return new Response(index,{headers:{'content-type':'application/json'}});
   if(path==='/seo-data/render-0123.json')return new Response(renderShard,{headers:{'content-type':'application/json'}});

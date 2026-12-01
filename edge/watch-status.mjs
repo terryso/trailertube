@@ -13,12 +13,27 @@ export function moviePageEligible(movie){
  const title=String(movie?.title||'').trim();
  return Boolean(movie)&&movie.adult!==true&&movie.playable===true&&movie.trailerChecked===true&&Boolean(title)&&Boolean(youtubeUrl(movie.trailer));
 }
+// Top picks per genre for the /browse route and the "More like this" links;
+// shared by the build pipeline and the worker so both render identical lists.
+export function computeBrowsePicks(movies){
+ const pool=(Array.isArray(movies)?movies:[]).filter(moviePageEligible).map(m=>({id:String(m.id),title:String(m.title||''),createdAt:typeof m.createdAt==='string'?m.createdAt:'',popularity:Number(m.popularity)||0,genreIds:Array.isArray(m.genreIds)?m.genreIds:[]}));
+ pool.sort((a,b)=>b.popularity-a.popularity||Number(b.id)-Number(a.id));
+ const byGenre=new Map();
+ for(const movie of pool)for(const gid of movie.genreIds){
+  if(!byGenre.has(gid))byGenre.set(gid,[]);
+  const list=byGenre.get(gid);
+  if(list.length<12)list.push({id:movie.id,title:movie.title,createdAt:movie.createdAt});
+ }
+ const picks={};
+ for(const [gid,list] of byGenre)if(list.length)picks[gid]=list;
+ return picks;
+}
 export function movieVideoMeta(movie,video,snippet){
  if(video&&typeof video.name==='string'&&video.name.trim()&&typeof video.uploadDate==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(video.uploadDate)&&Number.isFinite(Date.parse(video.uploadDate))&&typeof video.thumbnailUrl==='string'&&new RegExp(`^https://i\\.ytimg\\.com/vi/${movie.trailer}/`).test(video.thumbnailUrl))return {name:video.name,uploadDate:video.uploadDate,thumbnailUrl:video.thumbnailUrl};
  if(snippet&&typeof snippet.name==='string'&&snippet.name.trim()&&typeof snippet.publishedAt==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(snippet.publishedAt)&&Number.isFinite(Date.parse(snippet.publishedAt)))return {name:snippet.name,uploadDate:snippet.publishedAt,thumbnailUrl:`https://i.ytimg.com/vi/${movie.trailer}/hqdefault.jpg`};
  return null;
 }
-export function renderMoviePage({templateHtml,movie,genres=[],origin,videoMeta=null}){
+export function renderMoviePage({templateHtml,movie,genres=[],origin,videoMeta=null,browsePicks={}}){
  if(!moviePageEligible(movie))return null;
  if(!templateHtml.includes('<div id="root"></div>')||!/<title>[^<]*<\/title>/.test(templateHtml)||!/<meta name="description"[^>]*\/>/.test(templateHtml))throw new Error('Unexpected HTML template');
  const id=String(movie.id),title=String(movie.title||'').trim(),pageYear=/^\d{4}/.exec(String(movie.createdAt||''))?.[0]||'',titleTag=pageYear?`${title} (${pageYear})`:title,synopsis=movieDescription(movie),description=synopsis||`Watch the trailer for ${title} on TrailerTube.`,youtube=youtubeUrl(movie.trailer);
@@ -26,6 +41,11 @@ export function renderMoviePage({templateHtml,movie,genres=[],origin,videoMeta=n
  const genreName=genreId=>genreList.find(x=>String(x.id)===String(genreId))?.name;
  const genreNames=(Array.isArray(movie.genreIds)?movie.genreIds:[]).map(genreName).filter(x=>typeof x==='string'&&x.trim());
  const genreLinks=(Array.isArray(movie.genreIds)?movie.genreIds:[]).map(gid=>{const genre=genreList.find(x=>String(x.id)===String(gid));return genre?`<a href="/browse?category=${encodeURIComponent(String(genre.id))}">${escapeHtml(genre.name)} trailers</a>`:null}).filter(Boolean).slice(0,4);
+ const picks=typeof browsePicks==='object'&&browsePicks!==null?browsePicks:{};
+ const primaryGid=Array.isArray(movie.genreIds)&&movie.genreIds.length?String(movie.genreIds[0]):null;
+ const related=primaryGid&&Array.isArray(picks[primaryGid])?picks[primaryGid].filter(p=>String(p.id)!==String(movie.id)).slice(0,4):[];
+ const relatedYear=p=>/^\d{4}/.exec(String(p.createdAt||''))?.[0]||'';
+ const relatedLinks=related.map(p=>`<a href="/watch/${p.id}">${escapeHtml(p.title)}${relatedYear(p)?` (${relatedYear(p)})`:''}</a>`).join(' · ');
  const release=typeof movie.createdAt==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(movie.createdAt)&&!Number.isNaN(Date.parse(movie.createdAt+'T00:00:00Z'))&&new Date(movie.createdAt+'T00:00:00Z').toISOString().slice(0,10)===movie.createdAt?movie.createdAt:'';
  const runtime=Number.isSafeInteger(movie.runtimeMinutes)&&movie.runtimeMinutes>0&&movie.runtimeMinutes<=3000?`${movie.runtimeMinutes} minutes`:'';
  const trusted=movie.creditsSource==='tmdb',persons=values=>Array.isArray(values)?values.filter(p=>Number.isSafeInteger(p?.id)&&p.id>0&&typeof p.name==='string'&&p.name.trim()).slice(0,8):[];
@@ -51,7 +71,7 @@ export function renderMoviePage({templateHtml,movie,genres=[],origin,videoMeta=n
  return templateHtml
   .replace(/<title>[^<]*<\/title>/,`<title>${escapeHtml(titleTag)} - TrailerTube</title>`)
   .replace(/<meta name="description"[^>]*\/>/,`<meta name="description" content="${escapeHtml(description)}"/><link rel="canonical" href="${canonical}"/>${social}${videoMarkup}${breadcrumbMarkup}`)
-  .replace('<div id="root"></div>',`<div id="root"><main><h1>${escapeHtml(title)}</h1><p>${synopsis?escapeHtml(movie.description):'Synopsis not available.'}</p>${details?`<dl>${details}</dl>`:''}${genreLinks.length?`<p>Explore more: ${genreLinks.join(' · ')}</p>`:''}<p><a href="${escapeHtml(youtube)}">Watch trailer on YouTube</a></p></main></div>`);
+  .replace('<div id="root"></div>',`<div id="root"><main><h1>${escapeHtml(title)}</h1><p>${synopsis?escapeHtml(movie.description):'Synopsis not available.'}</p>${details?`<dl>${details}</dl>`:''}${genreLinks.length?`<p>Explore more: ${genreLinks.join(' · ')}</p>`:''}${relatedLinks?`<p>More like this: ${relatedLinks}</p>`:''}<p><a href="${escapeHtml(youtube)}">Watch trailer on YouTube</a></p></main></div>`);
 }
 const response=(status,message,method)=>new Response(method==='HEAD'?null:`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${message} - TrailerTube</title><meta name="robots" content="noindex"></head><body><main><h1>${message}</h1><p><a href="/">Return to TrailerTube</a></p></main></body></html>`,{status,headers:{'content-type':'text/html; charset=utf-8','cache-control':'no-store',...(status===503?{'retry-after':'60'}:{})}});
 // Genre browse pages: watch pages link here from the body copy and the
@@ -96,7 +116,7 @@ export function createWatchHandler(config){
   const movie=Array.isArray(movies)?movies.find(m=>String(m?.id)===id):null;
   if(!moviePageEligible(movie))return null;
   const template=await loadAppTemplate(url,env,renderVersion);
-  return renderMoviePage({templateHtml:template,movie,genres,origin,videoMeta:null});
+  return renderMoviePage({templateHtml:template,movie,genres,origin,videoMeta:null,browsePicks});
  }
  async function noindexShell(url,env,method){
   const asset=await env.ASSETS.fetch(new Request(new URL('/index.html',url),{method:'GET'}));

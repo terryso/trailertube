@@ -1,7 +1,7 @@
 import {readFile,writeFile,mkdir,rename} from 'node:fs/promises';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
-import {movieDescription,moviePageEligible,movieVideoMeta,renderMoviePage} from '../edge/watch-status.mjs';
+import {movieDescription,moviePageEligible,movieVideoMeta,renderMoviePage,computeBrowsePicks} from '../edge/watch-status.mjs';
 import {makeCuratedPlaylists} from '../src/curated-playlists.js';
 import {readYouTubeKey,readYouTubeOAuthFile,googleOAuthTokenProvider,fetchVideoSnippets} from './youtube-data.mjs';
 
@@ -36,6 +36,7 @@ export async function generateMoviePages(outputDir,{idsFile=new URL('../seo/pilo
   const ranked=feedMovies.filter(moviePageEligible).sort((a,b)=>(Number(b.popularity)||0)-(Number(a.popularity)||0)||Number(b.id)-Number(a.id));
   for(const movie of ranked){if(eligible>=minStatic)break;const id=String(movie.id);if(candidates.has(id))continue;candidates.add(id);eligible++}
  }
+ const browsePicks=computeBrowsePicks(feedMovies);
  const ids=[...candidates].sort((a,b)=>Number(a)-Number(b));
  const movies=new Map();
  for(const id of ids)if(feedById.has(id))movies.set(id,feedById.get(id));
@@ -68,7 +69,7 @@ export async function generateMoviePages(outputDir,{idsFile=new URL('../seo/pilo
   const movie=movies.get(id);
   if(!moviePageEligible(movie))continue;
   const videoMeta=movieVideoMeta(movie,metadata[movie.trailer],snippets[movie.trailer]);
-  const html=renderMoviePage({templateHtml:template,movie,genres,origin,videoMeta});
+  const html=renderMoviePage({templateHtml:template,movie,genres,origin,videoMeta,browsePicks});
   if(!html)continue;
   await writeFile(join(outputDir,'watch',`${id}.html`),html);written++;
   if(videoMeta)markedUp++;

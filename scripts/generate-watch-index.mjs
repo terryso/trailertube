@@ -2,7 +2,7 @@ import {createHash} from 'node:crypto';
 import {readFile,writeFile,mkdir,readdir} from 'node:fs/promises';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
-import {moviePageEligible} from '../edge/watch-status.mjs';
+import {moviePageEligible,computeBrowsePicks} from '../edge/watch-status.mjs';
 
 const origin='https://trailer.terryso.dev';
 const renderShardCount=256;
@@ -35,25 +35,11 @@ export async function generateWatchIndex(outputDir){
    if(!moviePageEligible(movie))continue;
    const record={};for(const field of renderFields)if(movie[field]!==undefined)record[field]=movie[field];
    buckets[n%renderShardCount].push(record);rendered++;
-   picksPool.push({id:String(movie.id),title:String(movie.title||''),createdAt:typeof movie.createdAt==='string'?movie.createdAt:'',popularity:Number(movie.popularity)||0,genreIds:Array.isArray(movie.genreIds)?movie.genreIds:[]});
+   picksPool.push({id:String(movie.id),title:String(movie.title||''),createdAt:typeof movie.createdAt==='string'?movie.createdAt:'',popularity:Number(movie.popularity)||0,genreIds:Array.isArray(movie.genreIds)?movie.genreIds:[],trailer:movie.trailer,playable:movie.playable,trailerChecked:movie.trailerChecked,adult:movie.adult});
   }
  }
  if(renderedSeen.size!==details.count)throw Error('Render shard count does not match feed details');
- // The worker renders /browse?category= pages server-side; bake the top
- // picks per genre (popularity-ranked) into the config so those pages have
- // real content instead of the SPA shell that attracted duplicate verdicts
- // for /person/*.
- picksPool.sort((a,b)=>b.popularity-a.popularity||Number(b.id)-Number(a.id));
- const genrePicks=new Map();
- for(const movie of picksPool){
-  for(const gid of movie.genreIds){
-   if(!genrePicks.has(gid))genrePicks.set(gid,[]);
-   const list=genrePicks.get(gid);
-   if(list.length<12)list.push({id:movie.id,title:movie.title,createdAt:movie.createdAt});
-  }
- }
- const browsePicks={};
- for(const [gid,list] of genrePicks)if(list.length)browsePicks[gid]=list;
+ const browsePicks=computeBrowsePicks(picksPool);
  const renderDigests=[];
  for(let i=0;i<renderShardCount;i++){const bytes=JSON.stringify(buckets[i]);await writeFile(join(indexDir,`render-${String(i).padStart(4,'0')}.json`),bytes);renderDigests.push(createHash('sha256').update(bytes).digest('hex'))}
  // Static prerendered pages stay the fast path; the worker only renders IDs
