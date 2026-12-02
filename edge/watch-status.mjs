@@ -48,10 +48,11 @@ export function renderMoviePage({templateHtml,movie,genres=[],origin,videoMeta=n
  const relatedLinks=related.map(p=>`<a href="/watch/${p.id}">${escapeHtml(p.title)}${relatedYear(p)?` (${relatedYear(p)})`:''}</a>`).join(' · ');
  const release=typeof movie.createdAt==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(movie.createdAt)&&!Number.isNaN(Date.parse(movie.createdAt+'T00:00:00Z'))&&new Date(movie.createdAt+'T00:00:00Z').toISOString().slice(0,10)===movie.createdAt?movie.createdAt:'';
  const runtime=Number.isSafeInteger(movie.runtimeMinutes)&&movie.runtimeMinutes>0&&movie.runtimeMinutes<=3000?`${movie.runtimeMinutes} minutes`:'';
+ const rating=Number.isFinite(movie.rating)&&movie.rating>0&&movie.rating<=10?`★ ${movie.rating.toFixed(1)}/10`:'';
  const trusted=movie.creditsSource==='tmdb',persons=values=>Array.isArray(values)?values.filter(p=>Number.isSafeInteger(p?.id)&&p.id>0&&typeof p.name==='string'&&p.name.trim()).slice(0,8):[];
  const directors=trusted?persons(movie.directors):[],cast=trusted?persons(movie.cast):[];
  const row=(label,value)=>`<dt>${label}</dt><dd>${value}</dd>`;
- const details=[release?row('Release date',`<time datetime="${escapeHtml(release)}">${escapeHtml(release)}</time>`):'',genreNames.length?row('Genres',escapeHtml(genreNames.join(' · '))):'',runtime?row('Runtime',escapeHtml(runtime)):'',directors.length?row('Director',directors.map(x=>`<a href="/person/${x.id}">${escapeHtml(x.name)}</a>`).join(', ')):'',cast.length?row('Cast',cast.map(x=>`<a href="/person/${x.id}">${escapeHtml(x.name)}</a>`).join(', ')):''].join('');
+ const details=[release?row('Release date',`<time datetime="${escapeHtml(release)}">${escapeHtml(release)}</time>`):'',genreNames.length?row('Genres',escapeHtml(genreNames.join(' · '))):'',runtime?row('Runtime',escapeHtml(runtime)):'',rating?row('Rating',escapeHtml(rating)):'',directors.length?row('Director',directors.map(x=>`<a href="/person/${x.id}">${escapeHtml(x.name)}</a>`).join(', ')):'',cast.length?row('Cast',cast.map(x=>`<a href="/person/${x.id}">${escapeHtml(x.name)}</a>`).join(', ')):''].join('');
  const canonical=`${origin}/watch/${id}`;
  let videoMarkup='';
  if(videoMeta){
@@ -85,9 +86,12 @@ export function renderBrowsePage({templateHtml,genre,picks,genres,origin}){
  const year=m=>/^\d{4}/.exec(String(m.createdAt||''))?.[0]||'';
  const items=picks.map(m=>`<li><a href="/watch/${m.id}">${escapeHtml(m.title)}${year(m)?` (${year(m)})`:''}</a></li>`).join('');
  const otherGenres=(Array.isArray(genres)?genres:[]).filter(g=>g&&String(g.id)!==String(genre.id)&&typeof g.name==='string'&&g.name.trim()).slice(0,10).map(g=>`<a href="/browse?category=${encodeURIComponent(String(g.id))}">${escapeHtml(g.name)} trailers</a>`).join(' · ');
+ const listItems=picks.map((m,idx)=>({'@type':'ListItem',position:idx+1,url:`${origin}/watch/${m.id}`,name:m.title}));
+ const itemJson=JSON.stringify({'@context':'https://schema.org','@type':'ItemList',name:`${genre.name} movie trailers`,itemListElement:listItems}).replaceAll('<','\\u003c').replaceAll('>','\\u003e').replaceAll('&','\\u0026');
+ const itemMarkup=`<script type="application/ld+json" data-itemlist-path="/browse?category=${encodeURIComponent(String(genre.id))}">${itemJson}</script>`;
  return templateHtml
   .replace(/<title>[^<]*<\/title>/,`<title>${escapeHtml(genre.name)} Movie Trailers | TrailerTube</title>`)
-  .replace(/<meta name="description"[^>]*\/>/,`<meta name="description" content="${escapeHtml(description)}"/><link rel="canonical" href="${canonical}"/><meta property="og:title" content="${escapeHtml(genre.name)} Movie Trailers | TrailerTube"/><meta property="og:description" content="${escapeHtml(description)}"/><meta property="og:type" content="website"/><meta property="og:url" content="${canonical}"/>`)
+  .replace(/<meta name="description"[^>]*\/>/,`<meta name="description" content="${escapeHtml(description)}"/><link rel="canonical" href="${canonical}"/><meta property="og:title" content="${escapeHtml(genre.name)} Movie Trailers | TrailerTube"/><meta property="og:description" content="${escapeHtml(description)}"/><meta property="og:type" content="website"/><meta property="og:url" content="${canonical}"/>${itemMarkup}`)
   .replace('<div id="root"></div>',`<div id="root"><main><h1>${escapeHtml(genre.name)} movie trailers</h1><p>${escapeHtml(description)}</p><ol>${items}</ol>${otherGenres?`<p>Explore more: ${otherGenres}</p>`:''}<p><a href="/categories">All categories</a> · <a href="/">Latest trailers</a></p></main></div>`);
 }
 const hex=bytes=>Array.from(new Uint8Array(bytes),x=>x.toString(16).padStart(2,'0')).join('');

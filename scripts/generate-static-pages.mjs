@@ -44,7 +44,8 @@ export async function generateStaticPages(outputDir){
   const items=playlist.videos.filter(m=>validId(m.id)&&String(m.title||'').trim());
   if(!items.length)continue;
   const list=items.map(m=>`<li>${link(`/watch/${m.id}`,m.title)}${year(m)?` (${year(m)})`:''}</li>`).join('');
-  pages.push({file:join('p',`${playlist.id}.html`),content:page({path:`/p/${playlist.id}`,title:`${playlist.title} | TrailerTube`,description:`${playlist.description} ${items.length} movie trailers on TrailerTube.`,h1:playlist.title,body:`<p>${text(playlist.description)}</p><ol>${list}</ol><p>${link('/playlists','All playlists')} · ${link('/categories','Browse by genre')}</p>`})});
+  const itemJson=JSON.stringify({'@context':'https://schema.org','@type':'ItemList',name:playlist.title,itemListElement:items.map((m,idx)=>({'@type':'ListItem',position:idx+1,url:`https://trailer.terryso.dev/watch/${m.id}`,name:m.title}))}).replaceAll('<','\\u003c').replaceAll('>','\\u003e').replaceAll('&','\\u0026');
+  pages.push({file:join('p',`${playlist.id}.html`),content:page({path:`/p/${playlist.id}`,title:`${playlist.title} | TrailerTube`,description:`${playlist.description} ${items.length} movie trailers on TrailerTube.`,h1:playlist.title,body:`<p>${text(playlist.description)}</p><ol>${list}</ol><p>${link('/playlists','All playlists')} · ${link('/categories','Browse by genre')}</p>`}).replace(/<meta name="description"[^>]*\/>/,m=>m+`<script type="application/ld+json" data-itemlist-path="/p/${playlist.id}">${itemJson}</script>`)});
  }
  await mkdir(join(outputDir,'p'),{recursive:true});
  for(const {file,content} of pages)await writeFile(join(outputDir,file),content);

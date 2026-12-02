@@ -152,6 +152,10 @@ test('browse route renders genre pages with canonical and falls back to noindex 
  assert.match(html,/<link rel="canonical" href="https:\/\/trailer\.terryso\.dev\/browse\?category=28"\/>/);
  assert.match(html,/<a href="\/watch\/123">Edge Film \(2026\)<\/a>/);
  assert.match(html,/Comedy trailers/);
+ assert.match(html,/data-itemlist-path="\/browse\?category=28"/);
+ const il=html.match(/<script type="application\/ld\+json" data-itemlist-path="\/browse\?category=28">([\s\S]*?)<\/script>/)[1];
+ const ild=JSON.parse(il);
+ assert.equal(ild['@type'],'ItemList');assert.equal(ild.itemListElement[0].url,'https://trailer.terryso.dev/watch/123');
  // 附加排序参数折叠到同一 canonical
  r=await handler(new Request('https://example.com/browse?category=28&sort=popular'),env);
  assert.match(await r.text(),/canonical" href="https:\/\/trailer\.terryso\.dev\/browse\?category=28"/);
