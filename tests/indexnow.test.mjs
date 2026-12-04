@@ -10,14 +10,17 @@ test('submits hub, playlist and watch URLs with the site key',async()=>{
  const dir=await mkdtemp(join(tmpdir(),'trailertube-indexnow-'));
  try{
   await writeFile(join(dir,'1b75934a1d5ca36c98a59a0468fa6ed6.txt'),'1b75934a1d5ca36c98a59a0468fa6ed6');
-  await mkdir(join(dir,'p'));await writeFile(join(dir,'p','popular-trailers.html'),'<html></html>');
+  await mkdir(join(dir,'data'));await writeFile(join(dir,'data/genres.json'),JSON.stringify([{id:'28',name:'Action'}]));
+  await mkdir(join(dir,'p'));await writeFile(join(dir,'p','popular-trailers.html'),'<html></html>');await writeFile(join(dir,'p','comedy.html'),'<html></html>');
   await mkdir(join(dir,'watch'));await writeFile(join(dir,'watch','123.html'),'<html></html>');await writeFile(join(dir,'watch','skip.txt'),'x');
   let payload=null;
   const result=await submitIndexNow(dir,{fetcher:async(url,init)=>{payload=JSON.parse(init.body);return new Response(null,{status:202})}});
-  assert.deepEqual(result,{submitted:6,status:202});
+  assert.deepEqual(result,{submitted:7,status:202});
   assert.equal(payload.key,'1b75934a1d5ca36c98a59a0468fa6ed6');
   assert.equal(payload.keyLocation,'https://trailer.terryso.dev/1b75934a1d5ca36c98a59a0468fa6ed6.txt');
+  assert.ok(payload.urlList.includes('https://trailer.terryso.dev/browse?category=28'));
   assert.ok(payload.urlList.includes('https://trailer.terryso.dev/p/popular-trailers'));
+  assert.ok(!payload.urlList.includes('https://trailer.terryso.dev/p/comedy'));
   assert.ok(payload.urlList.includes('https://trailer.terryso.dev/watch/123'));
   assert.ok(!payload.urlList.some(u=>u.endsWith('/skip')));
  }finally{await rm(dir,{recursive:true,force:true})}

@@ -28,9 +28,12 @@ export function computeBrowsePicks(movies){
  for(const [gid,list] of byGenre)if(list.length)picks[gid]=list;
  return picks;
 }
+const normalizeIsoDate=value=>{if(typeof value!=='string')return '';const m=/^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.\d+)?Z$/.exec(value.trim());if(!m)return '';const iso=m[1]+'Z';return Number.isFinite(Date.parse(iso))?iso:''};
 export function movieVideoMeta(movie,video,snippet){
  if(video&&typeof video.name==='string'&&video.name.trim()&&typeof video.uploadDate==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(video.uploadDate)&&Number.isFinite(Date.parse(video.uploadDate))&&typeof video.thumbnailUrl==='string'&&new RegExp(`^https://i\\.ytimg\\.com/vi/${movie.trailer}/`).test(video.thumbnailUrl))return {name:video.name,uploadDate:video.uploadDate,thumbnailUrl:video.thumbnailUrl};
  if(snippet&&typeof snippet.name==='string'&&snippet.name.trim()&&typeof snippet.publishedAt==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(snippet.publishedAt)&&Number.isFinite(Date.parse(snippet.publishedAt)))return {name:snippet.name,uploadDate:snippet.publishedAt,thumbnailUrl:`https://i.ytimg.com/vi/${movie.trailer}/hqdefault.jpg`};
+ const published=normalizeIsoDate(movie?.trailerPublishedAt),title=String(movie?.title||'').trim();
+ if(published&&title&&youtubeUrl(movie?.trailer))return {name:`${title} - ${movie.previewType==='Teaser'?'Teaser':'Trailer'}`,uploadDate:published,thumbnailUrl:`https://i.ytimg.com/vi/${movie.trailer}/hqdefault.jpg`};
  return null;
 }
 export function renderMoviePage({templateHtml,movie,genres=[],origin,videoMeta=null,browsePicks={}}){
@@ -120,7 +123,7 @@ export function createWatchHandler(config){
   const movie=Array.isArray(movies)?movies.find(m=>String(m?.id)===id):null;
   if(!moviePageEligible(movie))return null;
   const template=await loadAppTemplate(url,env,renderVersion);
-  return renderMoviePage({templateHtml:template,movie,genres,origin,videoMeta:null,browsePicks});
+  return renderMoviePage({templateHtml:template,movie,genres,origin,videoMeta:movieVideoMeta(movie),browsePicks});
  }
  async function noindexShell(url,env,method){
   const asset=await env.ASSETS.fetch(new Request(new URL('/index.html',url),{method:'GET'}));

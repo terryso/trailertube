@@ -21,8 +21,11 @@ test('static hub pages carry unique metadata, canonicals and crawlable links',as
   const popular=await readFile(join(dir,'p','popular-trailers.html'),'utf8');
   assert.match(popular,/<title>Popular movie trailers \| TrailerTube<\/title>/);
   assert.match(popular,/<link rel="canonical" href="https:\/\/trailer\.terryso\.dev\/p\/popular-trailers"/);
- assert.match(popular,/data-itemlist-path="\/p\/popular-trailers"/);
+  assert.match(popular,/data-itemlist-path="\/p\/popular-trailers"/);
   assert.match(popular,/<a href="\/watch\/1">Action film<\/a> \(2026\)/);
+  const comedy=await readFile(join(dir,'p','comedy.html'),'utf8');
+  assert.match(comedy,/<link rel="canonical" href="https:\/\/trailer\.terryso\.dev\/browse\?category=35"/);
+  assert.doesNotMatch(comedy,/data-itemlist-path/);
   const categories=await readFile(join(dir,'categories.html'),'utf8');
   assert.match(categories,/<title>Movie Trailer Categories \| TrailerTube<\/title>/);
   assert.match(categories,/<link rel="canonical" href="https:\/\/trailer\.terryso\.dev\/categories"/);

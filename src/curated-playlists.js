@@ -14,6 +14,20 @@ const DEFINITIONS=[
  {id:'romance',section:'Explore genres',title:'Romance',description:'Popular romance films and their available trailers.',genres:['10749']},
  {id:'documentary',section:'Explore genres',title:'Documentary',description:'Documentary film trailers available in the catalog.',genres:['99']},
 ];
+// Single-genre playlists mirror /browse?category={id} item-for-item (same
+// popularity sort, same 12 picks). Fold their canonical to the browse route so
+// Google does not flag duplicate canonicals against the genre pages linked
+// from every watch page.
+const SINGLE_GENRE_CANONICAL=new Map(DEFINITIONS.filter(d=>Array.isArray(d.genres)&&d.genres.length===1&&!d.sort).map(d=>[d.id,`/browse?category=${encodeURIComponent(d.genres[0])}`]));
+export function curatedPlaylistCanonicalPath(idOrPlaylist){
+ const id=typeof idOrPlaylist==='string'?idOrPlaylist:idOrPlaylist?.id;
+ if(!id)return null;
+ return SINGLE_GENRE_CANONICAL.get(id)||`/p/${encodeURIComponent(id)}`;
+}
+export function isStandaloneCuratedPlaylist(idOrPlaylist){
+ const id=typeof idOrPlaylist==='string'?idOrPlaylist:idOrPlaylist?.id;
+ return Boolean(id)&&!SINGLE_GENRE_CANONICAL.has(id);
+}
 export function makeCuratedPlaylists(movies){
  const available=movies.filter(m=>m.trailer&&m.playable!==false).sort((a,b)=>(Number(b.popularity)||0)-(Number(a.popularity)||0)||Number(b.id)-Number(a.id));
  return DEFINITIONS.map(def=>{const matches=available.filter(m=>!def.genres||def.genres.some(id=>m.genreIds.includes(id)));if(def.sort==='release')matches.sort((a,b)=>(b.createdAt||'').localeCompare(a.createdAt||'')||Number(b.id)-Number(a.id));return {...def,videos:matches.slice(0,12)}}).filter(list=>list.videos.length>0);

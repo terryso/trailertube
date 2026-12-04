@@ -15,6 +15,7 @@ import {youtubeWatchUrl} from './youtube-link.js';
 import {formatViews} from './format-views.js';
 import {visibleMovies,visiblePlaylists} from './visibility.js';
 import {imageSrcSet,heroSrcSet,posterSizes,genreTileSizes,wideCardSizes,heroSizes} from './responsive-image.js';
+import {computeRouteHead} from './seo-head.js';
 import './source.css';
 import './styles.css';
 // Route-specific views load as one lazy chunk so the homepage bundle stays
@@ -131,19 +132,26 @@ export function App(){
  useEffect(()=>{const button=loadRef.current;if(!canAutoLoadPage({hasButton:!!button,loading,error,page,pages}))return;const observer=new IntersectionObserver(entries=>{if(entries.some(e=>e.isIntersecting))button.click()},{rootMargin:'500px'});observer.observe(button);return()=>observer.disconnect()},[loc,page,pages,loading,error]);
  useEffect(()=>{function keydown(e){const target=e.target,editing=target instanceof HTMLElement&&(target.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));if(e.key==='Escape'){if(editing)target.blur();setHelp(false);setMenu(false);return}if(editing||e.metaKey||e.ctrlKey||e.altKey)return;if(e.key==='?'){e.preventDefault();setHelp(v=>!v);return}if(help)return;if(e.key==='/'){e.preventDefault();document.querySelector('input[aria-label=Search]')?.focus();return}if(e.key==='h'){go('/');return}if(e.key==='j'||e.key==='k'){e.preventDefault();setSelected(i=>{const next=Math.max(0,Math.min(visible.length-1,i+(e.key==='j'?1:-1)));requestAnimationFrame(()=>document.querySelector('.kbd')?.scrollIntoView({block:'nearest'}));return next});return}const targetVideo=video||visible[selected];if(e.key==='Enter'&&targetVideo&&!video){e.preventDefault();openFrom('/watch/'+encodeURIComponent(targetVideo.id),visible,sourceLabel)}if(e.key==='l'&&targetVideo)toggle('liked',targetVideo);if(e.key==='w'&&targetVideo)toggle('later',targetVideo);if(e.key==='p'&&video)document.querySelector('.poster:not(:disabled)')?.click()}window.addEventListener('keydown',keydown);return()=>window.removeEventListener('keydown',keydown)},[help,loc,selected,visible,video,saved]);
  const shownCategories=categoryView(categories);
- const categoryTitle=categoryLabel(cat,'',categories)||categoryGroups.find(g=>g.id===cat)?.name||groupCategoryLabel(cat)||'All videos';
- useEffect(()=>{if(path.startsWith('/person/'))return;let title=path==='/'?'Movie Trailers and Film Discovery | TrailerTube':'TrailerTube';if(watchedId)title=video?.title?`${video.title} - TrailerTube`:detailError?'Video not found - TrailerTube':'TrailerTube';else if(path==='/search')title=query?`Search: ${query} - TrailerTube`:'Search - TrailerTube';else if(path==='/browse')title=`${long?'Longs':categoryTitle} - TrailerTube`;else if(path.startsWith('/p/'))title=`${curatedLists.find(p=>p.id===decodeURIComponent(path.slice(3)))?.title||'Playlist'} - TrailerTube`;else if(path.startsWith('/playlist/'))title=`${(saved.playlists||[]).find(p=>p.id===path.slice(10))?.name||'Playlist'} - TrailerTube`;else {const names={'/categories':'Categories','/playlists':'Playlists','/settings':'Settings','/liked':'Liked videos','/history':'History','/later':'Watch later','/about':'About'};if(names[path])title=`${names[path]} - TrailerTube`}document.title=title},[path,watchedId,video?.title,detailError,query,long,categoryTitle,saved.playlists,curatedLists]);
- // Self-referencing canonicals for every indexable route (parameterless):
- // Search Console flagged /person/* shells as "duplicate without user-selected
- // canonical" because the previous logic only kept canonicals on watch pages.
- useEffect(()=>{let description=document.querySelector('meta[name="description"]'),canonical=document.querySelector('link[rel="canonical"]');const origin='https://trailer.terryso.dev';let target=null;
-  if(watchedId)target=origin+'/watch/'+encodeURIComponent(watchedId);
-  else if(/^\/person\/[1-9]\d*$/.test(path))target=origin+'/person/'+path.slice(8);
-  else if(/^\/p\/[a-z0-9-]+$/.test(path))target=origin+path;
-  else if(/^\/playlist\/\S+$/.test(path))target=origin+'/playlist/'+encodeURIComponent(path.slice(10));
-  else if(['/','/categories','/playlists','/about','/search','/browse'].includes(path))target=origin+(path==='/'?'/':path);
-  const loadingStatic=watchedId&&target&&!video&&!detailError&&canonical?.href===target;const content=path==='/'?'Discover movie trailers, explore films by genre, and find your next movie to watch on TrailerTube.':video?.description?.trim().replace(/\s+/g,' ').slice(0,155);if(content){if(!description){description=document.createElement('meta');description.name='description';document.head.appendChild(description)}description.content=content}else if(!loadingStatic)description?.remove();if(target&&(video||!watchedId)){if(!canonical){canonical=document.createElement('link');canonical.rel='canonical';document.head.appendChild(canonical)}canonical.href=target}else if(!loadingStatic)canonical?.remove()},[path,watchedId,video?.description,video?.id,detailError]);
- useEffect(()=>{for(const tag of document.querySelectorAll('script[data-video-path]'))if(tag.dataset.videoPath!==path)tag.remove()},[path]);
+ const categoryName=categoryLabel(cat,'',categories);
+ const categoryTitle=categoryName||categoryGroups.find(g=>g.id===cat)?.name||groupCategoryLabel(cat)||'All videos';
+ // Keep document.title, canonical, meta description and server-injected JSON-LD
+ // aligned with SSR/static markup so client hydration never overwrites genre
+ // canonicals, strips descriptions or drops watch-page release years.
+ useEffect(()=>{
+  let description=document.querySelector('meta[name="description"]'),canonical=document.querySelector('link[rel="canonical"]');
+  const head=computeRouteHead({path,cat,query,long,watchedId,video,detailError,categoryName,categoryTitle,curatedLists,curatedLoaded,personalPlaylists:saved.playlists,currentTitle:document.title,currentCanonical:canonical?.href||'',hasCurrentDescription:Boolean(description?.content?.trim())});
+  if(head.title!==null)document.title=head.title;
+  if(head.description!==undefined){
+   if(head.description){if(!description){description=document.createElement('meta');description.name='description';document.head.appendChild(description)}description.content=head.description}
+   else description?.remove();
+  }
+  if(head.canonical){if(!canonical){canonical=document.createElement('link');canonical.rel='canonical';document.head.appendChild(canonical)}canonical.href=head.canonical}
+  else canonical?.remove();
+  for(const tag of document.querySelectorAll('script[data-video-path]'))if(tag.dataset.videoPath!==path)tag.remove();
+  for(const tag of document.querySelectorAll('script[data-breadcrumb-path]'))if(tag.dataset.breadcrumbPath!==path)tag.remove();
+  for(const tag of document.querySelectorAll('script[data-itemlist-path]'))if(tag.dataset.itemlistPath!==head.itemListPath)tag.remove();
+  if(path!=='/')for(const tag of document.querySelectorAll('script[data-website-ld]'))tag.remove();
+ },[path,cat,query,long,watchedId,video?.title,video?.description,video?.createdAt,video?.id,detailError,categoryName,categoryTitle,saved.playlists,curatedLists,curatedLoaded]);
  function filterLink(name,value){const next=new URLSearchParams(params);if(value)next.set(name,value);else next.delete(name);const nextPath=path==='/search'?'/search':'/browse';return nextPath+(next.size?'?'+next.toString():'')}
  return <><header className="top"><div className="left"><button className="icon" aria-label="Menu" onClick={()=>setMenu(!menu)}><Icon i={0}/></button><Link className="brand" to="/" go={go}><span className="word">Trailer<b>Tube</b></span></Link></div><SearchBox term={term} setTerm={setTerm} go={go} path={path} availability={availability} version={session.catalog?.generatedAt} Icon={Icon}/><div className="right"><Link className="icon" aria-label="About" to="/about" go={go}><Icon i={2}/></Link><button className="icon" aria-label="Toggle theme" onClick={()=>setTheme(theme==='dark'?'light':'dark')}><Icon i={3}/></button></div></header>
  <div className={'scrim'+(menu?' visible':'')} onClick={()=>setMenu(false)}></div><aside className={'side'+(menu?' open':'')}>{[...nav,...(showAdult?[['Adult movies','/adult',9]]:[])].filter(([name])=>name!=='Longs'||session.catalog?.durationCount>0).map(([name,to,i])=><Link key={name} to={to} go={p=>{go(p);setMenu(false)}} className={(path===to||(name==='Longs'&&long))?'on':''}><Icon i={i}/><span>{name}</span></Link>)}<a href="/llms.txt"><Icon i={12}/><span>Agent access</span></a></aside><main>

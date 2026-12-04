@@ -1,7 +1,7 @@
 import {readFile,writeFile,mkdir} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
-import {makeCuratedPlaylists} from '../src/curated-playlists.js';
+import {makeCuratedPlaylists,curatedPlaylistCanonicalPath,isStandaloneCuratedPlaylist} from '../src/curated-playlists.js';
 
 const origin='https://trailer.terryso.dev';
 const escapeHtml=value=>String(value).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
@@ -22,9 +22,9 @@ export async function generateStaticPages(outputDir){
  if(!playlists.length)throw new Error('No curated playlists are available');
  const template=await readFile(join(outputDir,'index.html'),'utf8');
  if(!template.includes('<div id="root"></div>')||!/<title>[^<]*<\/title>/.test(template)||!/<meta name="description"[^>]*\/>/.test(template))throw new Error('Unexpected HTML template');
- const page=({path,title,description,h1,body})=>template
+ const page=({path,canonicalPath=path,title,description,h1,body})=>template
   .replace(/<title>[^<]*<\/title>/,`<title>${escapeHtml(title)}</title>`)
-  .replace(/<meta name="description"[^>]*\/>/,`<meta name="description" content="${escapeHtml(description)}"/><link rel="canonical" href="${origin}${path}"/>`)
+  .replace(/<meta name="description"[^>]*\/>/,`<meta name="description" content="${escapeHtml(description)}"/><link rel="canonical" href="${origin}${canonicalPath}"/>`)
   .replace('<div id="root"></div>',`<div id="root"><main><h1>${escapeHtml(h1)}</h1>${body}</main></div>`);
  const link=(href,label)=>`<a href="${escapeHtml(href)}">${text(label)}</a>`;
  const genreLinks=genres.map(g=>link(`/browse?category=${encodeURIComponent(String(g.id))}`,`${g.name} trailers`)).join(' · ');
@@ -44,8 +44,11 @@ export async function generateStaticPages(outputDir){
   const items=playlist.videos.filter(m=>validId(m.id)&&String(m.title||'').trim());
   if(!items.length)continue;
   const list=items.map(m=>`<li>${link(`/watch/${m.id}`,m.title)}${year(m)?` (${year(m)})`:''}</li>`).join('');
-  const itemJson=JSON.stringify({'@context':'https://schema.org','@type':'ItemList',name:playlist.title,itemListElement:items.map((m,idx)=>({'@type':'ListItem',position:idx+1,url:`https://trailer.terryso.dev/watch/${m.id}`,name:m.title}))}).replaceAll('<','\\u003c').replaceAll('>','\\u003e').replaceAll('&','\\u0026');
-  pages.push({file:join('p',`${playlist.id}.html`),content:page({path:`/p/${playlist.id}`,title:`${playlist.title} | TrailerTube`,description:`${playlist.description} ${items.length} movie trailers on TrailerTube.`,h1:playlist.title,body:`<p>${text(playlist.description)}</p><ol>${list}</ol><p>${link('/playlists','All playlists')} · ${link('/categories','Browse by genre')}</p>`}).replace(/<meta name="description"[^>]*\/>/,m=>m+`<script type="application/ld+json" data-itemlist-path="/p/${playlist.id}">${itemJson}</script>`)});
+  const canonicalPath=curatedPlaylistCanonicalPath(playlist);
+  const standalone=isStandaloneCuratedPlaylist(playlist);
+  const itemJson=standalone?JSON.stringify({'@context':'https://schema.org','@type':'ItemList',name:playlist.title,itemListElement:items.map((m,idx)=>({'@type':'ListItem',position:idx+1,url:`https://trailer.terryso.dev/watch/${m.id}`,name:m.title}))}).replaceAll('<','\\u003c').replaceAll('>','\\u003e').replaceAll('&','\\u0026'):'';
+  const html=page({path:`/p/${playlist.id}`,canonicalPath,title:`${playlist.title} | TrailerTube`,description:`${playlist.description} ${items.length} movie trailers on TrailerTube.`,h1:playlist.title,body:`<p>${text(playlist.description)}</p><ol>${list}</ol><p>${link('/playlists','All playlists')} · ${link('/categories','Browse by genre')}</p>`});
+  pages.push({file:join('p',`${playlist.id}.html`),content:itemJson?html.replace(/<meta name="description"[^>]*\/>/,m=>m+`<script type="application/ld+json" data-itemlist-path="/p/${playlist.id}">${itemJson}</script>`):html});
  }
  await mkdir(join(outputDir,'p'),{recursive:true});
  for(const {file,content} of pages)await writeFile(join(outputDir,file),content);

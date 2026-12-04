@@ -23,7 +23,8 @@ export async function generateFeedDetails(site){
   const stateById=new Map(states.map(state=>[String(state.id),state]));
   for(const movie of details){
    const id=String(movie.id),feed=feedIds.get(id);if(!feed)continue;if(Number(id)%64!==i)throw Error('Movie in wrong feed details bucket');
-   const {trailer,previewType,duration,views,playable,regionRestriction,trailerChecked}=feed,state=stateById.get(id),record={...movie,trailer,previewType,duration,views,playable,regionRestriction,trailerChecked};
+   const {trailer,trailerPublishedAt,previewType,duration,views,playable,regionRestriction,trailerChecked}=feed,state=stateById.get(id),record={...movie,trailer,previewType,duration,views,playable,regionRestriction,trailerChecked};
+   if(typeof trailerPublishedAt==='string'&&trailerPublishedAt)record.trailerPublishedAt=trailerPublishedAt;
    if(state?.trailerVariantsTracked===true)record.trailerVariantsTracked=true,record.trailerVariants=state.trailerVariants;
    buckets[i].push(record);feedIds.delete(id);
   }

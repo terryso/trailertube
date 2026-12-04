@@ -6,7 +6,7 @@ import {moviePageEligible,computeBrowsePicks} from '../edge/watch-status.mjs';
 
 const origin='https://trailer.terryso.dev';
 const renderShardCount=256;
-const renderFields=['id','title','description','createdAt','genreIds','cover','poster','runtimeMinutes','adult','rating','directors','cast','creditsSource','trailer','previewType','duration','playable','trailerChecked'];
+const renderFields=['id','title','description','createdAt','genreIds','cover','poster','runtimeMinutes','adult','rating','directors','cast','creditsSource','trailer','trailerPublishedAt','previewType','duration','playable','trailerChecked'];
 
 export async function generateWatchIndex(outputDir){
  const dataDir=join(outputDir,'data'),manifest=JSON.parse(await readFile(join(dataDir,'catalog.json'),'utf8'));

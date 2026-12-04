@@ -166,3 +166,26 @@ test('browse route renders genre pages with canonical and falls back to noindex 
  r=await handler(new Request('https://example.com/browse?category=999'),env);
  assert.match(await r.text(),/<meta name="robots" content="noindex">/);
 });
+
+test('edge SSR emits VideoObject JSON-LD and rating when trailerPublishedAt and rating are present',async()=>{
+ const movie={...eligibleMovie(125),rating:8.4,trailerPublishedAt:'2025-07-10T18:53:29.000Z',previewType:'Trailer',duration:142};
+ const index=JSON.stringify(['125']),renderShard=JSON.stringify([movie]);
+ const renderDigests=Array(256).fill('0'.repeat(64));renderDigests[125]=digest(renderShard);
+ const config={digests:Array(64).fill(digest(index)),renderShards:256,renderDigests,prerenderedIds:[],genres:[{id:'28',name:'Action'}],browsePicks:{},origin:'https://trailer.terryso.dev',renderVersion:'v2'};
+ const env={ASSETS:{fetch:async request=>{const path=new URL(request.url).pathname;
+  if(path.startsWith('/seo-data/movie-ids-'))return new Response(index,{headers:{'content-type':'application/json'}});
+  if(path==='/seo-data/render-0125.json')return new Response(renderShard,{headers:{'content-type':'application/json'}});
+  if(path==='/index.html')return new Response(template,{headers:{'content-type':'text/html'}});
+  return new Response('missing',{status:404});
+ }}};
+ const handler=createWatchHandler(config);
+ const html=await (await handler(new Request('https://example.com/watch/125'),env)).text();
+ assert.match(html,/<dt>Rating<\/dt><dd>★ 8\.4\/10<\/dd>/);
+ const raw=html.match(/<script type="application\/ld\+json" data-video-path="\/watch\/125">([\s\S]*?)<\/script>/)[1];
+ const ld=JSON.parse(raw);
+ assert.equal(ld['@type'],'VideoObject');
+ assert.equal(ld.name,'Edge Film - Trailer');
+ assert.equal(ld.uploadDate,'2025-07-10T18:53:29Z');
+ assert.equal(ld.duration,'PT142S');
+ assert.equal(ld.embedUrl,'https://www.youtube.com/embed/abcdefghijk');
+});

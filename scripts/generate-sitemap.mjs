@@ -1,21 +1,26 @@
 import {readFile,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
-import {makeCuratedPlaylists} from '../src/curated-playlists.js';
+import {makeCuratedPlaylists,isStandaloneCuratedPlaylist} from '../src/curated-playlists.js';
 
 const origin='https://trailer.terryso.dev';
 const maxUrls=20000;
 const xml=value=>value.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&apos;');
 const readJson=async path=>JSON.parse(await readFile(path,'utf8'));
+const isoDate=value=>{if(typeof value!=='string')return '';const m=/^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.\d+)?Z$/.exec(value.trim());if(!m)return '';const t=Date.parse(m[1]+'Z');return Number.isFinite(t)?m[1]+'Z':''};
 // Google's video extension so trailer pages can surface in video search.
-// Required tags only: thumbnail, title and player location; the upload date
-// is unknown for most trailers and stays on the prerendered VideoObject.
+// Includes required fields (thumbnail_loc, title, description, player_loc)
+// plus duration and publication_date when verified in the feed.
 const videoMarkup=movie=>{
  const trailer=typeof movie.trailer==='string'&&/^[A-Za-z0-9_-]{11}$/.test(movie.trailer)?movie.trailer:null;
  const title=String(movie.title||'').trim();
  if(!trailer||!title)return '';
- let block=`<video:video><video:thumbnail_loc>https://i.ytimg.com/vi/${trailer}/hqdefault.jpg</video:thumbnail_loc><video:title>${xml(title)}</video:title><video:player_loc>https://www.youtube.com/embed/${trailer}</video:player_loc>`;
+ const synopsis=String(movie.description||'').trim().replace(/\s+/g,' ').slice(0,200);
+ const description=synopsis||`Watch the trailer for ${title} on TrailerTube.`;
+ const published=isoDate(movie.trailerPublishedAt);
+ let block=`<video:video><video:thumbnail_loc>https://i.ytimg.com/vi/${trailer}/hqdefault.jpg</video:thumbnail_loc><video:title>${xml(title)}</video:title><video:description>${xml(description)}</video:description><video:player_loc>https://www.youtube.com/embed/${trailer}</video:player_loc>`;
  if(Number.isSafeInteger(movie.duration)&&movie.duration>0)block+=`<video:duration>${movie.duration}</video:duration>`;
+ if(published)block+=`<video:publication_date>${published}</video:publication_date>`;
  return block+'</video:video>';
 };
 
@@ -37,7 +42,10 @@ export async function generateSitemap(outputDir){
   }
  }
  if(movies.length!==manifest.overview.feedCount)throw new Error('Trailer feed count does not match its manifest');
- const urls=[{path:'/'},{path:'/categories'},{path:'/playlists'},{path:'/about'},...makeCuratedPlaylists(movies).map(p=>({path:'/p/'+encodeURIComponent(p.id)})),...movies.map(m=>({path:'/watch/'+encodeURIComponent(m.id),movie:m}))].map(entry=>({...entry,url:origin+entry.path}));
+ let genres=[];try{genres=await readJson(join(dataDir,'genres.json'));if(!Array.isArray(genres))genres=[]}catch(e){if(e.code!=='ENOENT')throw e}
+ const genreUrls=genres.filter(g=>g&&/^\d+$/.test(String(g.id))&&typeof g.name==='string'&&g.name.trim()).map(g=>({path:'/browse?category='+encodeURIComponent(String(g.id))}));
+ const standalonePlaylists=makeCuratedPlaylists(movies).filter(isStandaloneCuratedPlaylist).map(p=>({path:'/p/'+encodeURIComponent(p.id)}));
+ const urls=[{path:'/'},{path:'/categories'},{path:'/playlists'},{path:'/about'},...genreUrls,...standalonePlaylists,...movies.map(m=>({path:'/watch/'+encodeURIComponent(m.id),movie:m}))].map(entry=>({...entry,url:origin+entry.path}));
  const maps=[];
  for(let i=0;i<urls.length;i+=maxUrls){
   const name=`sitemap-${String(maps.length+1).padStart(4,'0')}.xml`;
@@ -46,7 +54,9 @@ export async function generateSitemap(outputDir){
   maps.push(name);
  }
  await writeFile(join(outputDir,'sitemap.xml'),`<?xml version="1.0" encoding="UTF-8"?>\n<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${maps.map(name=>`  <sitemap><loc>${origin}/${name}</loc></sitemap>`).join('\n')}\n</sitemapindex>\n`);
- await writeFile(join(outputDir,'robots.txt'),`User-agent: *\nAllow: /\n\nSitemap: ${origin}/sitemap.xml\n`);
+ // Keep /person/ crawlable so Google reads the noindex directive and retires
+ // legacy shells; block non-indexable personal/search/adult routes instead.
+ await writeFile(join(outputDir,'robots.txt'),`User-agent: *\nAllow: /\nDisallow: /search\nDisallow: /liked\nDisallow: /history\nDisallow: /later\nDisallow: /settings\nDisallow: /playlist/\nDisallow: /adult\n\nSitemap: ${origin}/sitemap.xml\n`);
  return {urls:urls.length,maps:maps.length};
 }
 

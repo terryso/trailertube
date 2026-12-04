@@ -1,6 +1,7 @@
 import {readFile,readdir} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
+import {isStandaloneCuratedPlaylist} from '../src/curated-playlists.js';
 
 // Submit URLs to IndexNow (Bing and other participating engines) using the
 // key file served from the site root. Run after a production deploy:
@@ -14,7 +15,8 @@ export async function submitIndexNow(outputDir,{endpoint='https://api.indexnow.o
  let keyFile;try{keyFile=await readFile(join(outputDir,`${key}.txt`),'utf8')}catch(e){if(e.code==='ENOENT')throw new Error('IndexNow key file missing');throw e}
  if(keyFile.trim()!==key)throw new Error('IndexNow key file mismatched');
  const urls=[origin+'/',origin+'/categories',origin+'/playlists',origin+'/about'];
- try{for(const name of await readdir(join(outputDir,'p'))){const id=/^([a-z0-9-]+)\.html$/.exec(name)?.[1];if(id)urls.push(`${origin}/p/${id}`)}}catch(e){if(e.code!=='ENOENT')throw e}
+ try{const genres=JSON.parse(await readFile(join(outputDir,'data/genres.json'),'utf8'));if(Array.isArray(genres))for(const g of genres)if(g&&/^\d+$/.test(String(g.id))&&typeof g.name==='string'&&g.name.trim())urls.push(`${origin}/browse?category=${encodeURIComponent(String(g.id))}`)}catch(e){if(e.code!=='ENOENT')throw e}
+ try{for(const name of await readdir(join(outputDir,'p'))){const id=/^([a-z0-9-]+)\.html$/.exec(name)?.[1];if(id&&isStandaloneCuratedPlaylist(id))urls.push(`${origin}/p/${id}`)}}catch(e){if(e.code!=='ENOENT')throw e}
  try{for(const name of await readdir(join(outputDir,'watch'))){const id=/^(\d+)\.html$/.exec(name)?.[1];if(id)urls.push(`${origin}/watch/${id}`)}}catch(e){if(e.code!=='ENOENT')throw e}
  if(urls.length>10000)throw new Error(`IndexNow batch too large: ${urls.length}`);
  const response=await fetcher(endpoint,{method:'POST',headers:{'content-type':'application/json; charset=utf-8'},body:JSON.stringify({host:'trailer.terryso.dev',key,keyLocation:`${origin}/${key}.txt`,urlList:urls})});
