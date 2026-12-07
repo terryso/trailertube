@@ -1,6 +1,7 @@
 import {readFile,writeFile,readdir,access} from 'node:fs/promises';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
+import {isStandaloneCuratedPlaylist} from '../src/curated-playlists.js';
 
 const origin='https://trailer.terryso.dev';
 const maxUrls=20000;
@@ -51,9 +52,9 @@ export async function generateSitemap(outputDir){
  for(const [file,path] of [['about.html','/about'],['categories.html','/categories'],['playlists.html','/playlists']]){
   if(await hasFile(join(outputDir,file)))hubs.push({path});
  }
- // Only already-written static HTML is listed. SPA shells and /browse?category=
- // query pages stay out, even when the feed still contains those movies or genres.
- const playlistUrls=(await htmlStems(join(outputDir,'p'))).sort().map(id=>({path:'/p/'+encodeURIComponent(id)}));
+ // Only already-written static HTML is listed. SPA shells, /browse?category=
+ // query pages, and single-genre /p/* pages that canonicalize to browse stay out.
+ const playlistUrls=(await htmlStems(join(outputDir,'p'))).filter(isStandaloneCuratedPlaylist).sort().map(id=>({path:'/p/'+encodeURIComponent(id)}));
  const watchUrls=(await htmlStems(join(outputDir,'watch'))).filter(id=>/^\d+$/.test(id)).sort((a,b)=>Number(a)-Number(b)).map(id=>({path:'/watch/'+encodeURIComponent(id),movie:movieById.get(id)}));
  const urls=[{path:'/'},...hubs,...playlistUrls,...watchUrls].map(entry=>({...entry,url:origin+entry.path}));
  const maps=[];

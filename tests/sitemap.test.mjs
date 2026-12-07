@@ -23,7 +23,7 @@ async function writeStatic(dir,{hubs=true,playlists=['action-adventure'],watchId
 test('sitemaps list only already-static pages, keep video markup, and omit feed movies or browse URLs without HTML',async()=>{
  const dir=await fixture([movie(1),movie(20001),movie(99999)]);
  try{
-  await writeStatic(dir,{playlists:['action-adventure'],watchIds:[1,20001]});
+  await writeStatic(dir,{playlists:['action-adventure','comedy'],watchIds:[1,20001]});
   const result=await generateSitemap(dir);
   assert.equal(result.urls,7);
   assert.equal(result.maps,1);
