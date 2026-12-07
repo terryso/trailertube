@@ -1,13 +1,17 @@
-import {readFile,writeFile} from 'node:fs/promises';
+import {readFile,writeFile,readdir,access} from 'node:fs/promises';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
-import {makeCuratedPlaylists,isStandaloneCuratedPlaylist} from '../src/curated-playlists.js';
 
 const origin='https://trailer.terryso.dev';
 const maxUrls=20000;
 const xml=value=>value.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&apos;');
 const readJson=async path=>JSON.parse(await readFile(path,'utf8'));
 const isoDate=value=>{if(typeof value!=='string')return '';const m=/^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.\d+)?Z$/.exec(value.trim());if(!m)return '';const t=Date.parse(m[1]+'Z');return Number.isFinite(t)?m[1]+'Z':''};
+const hasFile=async path=>{try{await access(path);return true}catch(e){if(e.code!=='ENOENT')throw e;return false}};
+const htmlStems=async dir=>{
+ try{return (await readdir(dir)).flatMap(name=>{const m=/^([^/]+)\.html$/.exec(name);return m?[m[1]]:[]})}
+ catch(e){if(e.code!=='ENOENT')throw e;return []}
+};
 // Google's video extension so trailer pages can surface in video search.
 // Includes required fields (thumbnail_loc, title, description, player_loc)
 // plus duration and publication_date when verified in the feed.
@@ -42,10 +46,16 @@ export async function generateSitemap(outputDir){
   }
  }
  if(movies.length!==manifest.overview.feedCount)throw new Error('Trailer feed count does not match its manifest');
- let genres=[];try{genres=await readJson(join(dataDir,'genres.json'));if(!Array.isArray(genres))genres=[]}catch(e){if(e.code!=='ENOENT')throw e}
- const genreUrls=genres.filter(g=>g&&/^\d+$/.test(String(g.id))&&typeof g.name==='string'&&g.name.trim()).map(g=>({path:'/browse?category='+encodeURIComponent(String(g.id))}));
- const standalonePlaylists=makeCuratedPlaylists(movies).filter(isStandaloneCuratedPlaylist).map(p=>({path:'/p/'+encodeURIComponent(p.id)}));
- const urls=[{path:'/'},{path:'/categories'},{path:'/playlists'},{path:'/about'},...genreUrls,...standalonePlaylists,...movies.map(m=>({path:'/watch/'+encodeURIComponent(m.id),movie:m}))].map(entry=>({...entry,url:origin+entry.path}));
+ const movieById=new Map(movies.map(movie=>[String(movie.id),movie]));
+ const hubs=[];
+ for(const [file,path] of [['about.html','/about'],['categories.html','/categories'],['playlists.html','/playlists']]){
+  if(await hasFile(join(outputDir,file)))hubs.push({path});
+ }
+ // Only already-written static HTML is listed. SPA shells and /browse?category=
+ // query pages stay out, even when the feed still contains those movies or genres.
+ const playlistUrls=(await htmlStems(join(outputDir,'p'))).sort().map(id=>({path:'/p/'+encodeURIComponent(id)}));
+ const watchUrls=(await htmlStems(join(outputDir,'watch'))).filter(id=>/^\d+$/.test(id)).sort((a,b)=>Number(a)-Number(b)).map(id=>({path:'/watch/'+encodeURIComponent(id),movie:movieById.get(id)}));
+ const urls=[{path:'/'},...hubs,...playlistUrls,...watchUrls].map(entry=>({...entry,url:origin+entry.path}));
  const maps=[];
  for(let i=0;i<urls.length;i+=maxUrls){
   const name=`sitemap-${String(maps.length+1).padStart(4,'0')}.xml`;
